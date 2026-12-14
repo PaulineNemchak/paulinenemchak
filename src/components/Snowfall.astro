@@ -1,0 +1,149 @@
+<style>
+    .snowfall {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 10;
+    }
+</style>
+
+<canvas class='snowfall' id='snowfall' aria-hidden='true'></canvas>
+
+<script>
+    const canvas = document.getElementById<HTMLCanvasElement>('snowfall');
+    const ctx = canvas?.getContext('2d');
+
+    if (canvas && ctx) {
+        const GLYPHS = ['❄', '❅', '❆'];
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+        type Flake = {
+            x: number;
+            y: number;
+            size: number;
+            speed: number;
+            sway: number;
+            phase: number;
+            spin: number;
+            angle: number;
+            alpha: number;
+            glyph: string | null;
+        };
+
+        let width = 0;
+        let height = 0;
+        let flakes: Flake[] = [];
+        let wind = 0;
+        let targetWind = 0;
+        let last = performance.now();
+        let frame = 0;
+
+        const rand = (min: number, max: number) => min + Math.random() * (max - min);
+
+        const makeFlake = (startAbove = false): Flake => {
+            const isGlyph = Math.random() < 0.18;
+            const size = isGlyph ? rand(10, 22) : rand(1, 3.6);
+            return {
+                x: rand(0, width),
+                y: startAbove ? rand(-height * 0.2, -10) : rand(0, height),
+                size,
+                // bigger flakes are "closer", so they fall a bit faster
+                speed: rand(18, 34) + size * 4,
+                sway: rand(10, 35),
+                phase: rand(0, Math.PI * 2),
+                spin: rand(-0.6, 0.6),
+                angle: rand(0, Math.PI * 2),
+                alpha: rand(0.55, 0.95),
+                glyph: isGlyph ? GLYPHS[Math.floor(Math.random() * GLYPHS.length)] : null,
+            };
+        };
+
+        const resize = () => {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = Math.round(width * dpr);
+            canvas.height = Math.round(height * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            const count = Math.min(220, Math.round((width * height) / 9000));
+            while (flakes.length < count) flakes.push(makeFlake());
+            flakes.length = count;
+        };
+
+        const draw = (time: number) => {
+            ctx.clearRect(0, 0, width, height);
+            ctx.fillStyle = '#8db2ca';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            for (const f of flakes) {
+                const x = f.x + Math.sin(time / 1000 + f.phase) * f.sway;
+                ctx.globalAlpha = f.alpha;
+
+                if (f.glyph) {
+                    ctx.save();
+                    ctx.translate(x, f.y);
+                    ctx.rotate(f.angle);
+                    ctx.font = `${f.size}px system-ui, sans-serif`;
+                    ctx.fillText(f.glyph, 0, 0);
+                    ctx.restore();
+                } else {
+                    ctx.beginPath();
+                    ctx.arc(x, f.y, f.size, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            ctx.globalAlpha = 1;
+        };
+
+        const step = (now: number) => {
+            const dt = Math.min((now - last) / 1000, 0.05);
+            last = now;
+            wind += (targetWind - wind) * 0.02;
+
+            for (const f of flakes) {
+                f.y += f.speed * dt;
+                f.x += wind * (0.5 + f.size / 10) * dt;
+                f.angle += f.spin * dt;
+
+                if (f.y > height + 30) {
+                    Object.assign(f, makeFlake(true));
+                }
+                if (f.x > width + 40) f.x = -40;
+                if (f.x < -40) f.x = width + 40;
+            }
+
+            draw(now);
+            frame = requestAnimationFrame(step);
+        };
+
+        const start = () => {
+            cancelAnimationFrame(frame);
+            if (reducedMotion.matches) {
+                // a still, snowy picture instead of animation
+                draw(0);
+            } else {
+                last = performance.now();
+                frame = requestAnimationFrame(step);
+            }
+        };
+
+        // moving the pointer nudges the wind left or right
+        window.addEventListener('pointermove', (event) => {
+            targetWind = ((event.clientX / width) - 0.5) * 80;
+        });
+
+        window.addEventListener('resize', () => {
+            resize();
+            if (reducedMotion.matches) draw(0);
+        });
+
+        reducedMotion.addEventListener('change', start);
+
+        resize();
+        start();
+    }
+</script>
